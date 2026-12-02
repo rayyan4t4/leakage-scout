@@ -1,0 +1,119 @@
+=== SMOKE TEST — leakage-scout ===
+Date: 2026-12-01T23:27:03+00:00
+
+--- 1. make_sample.py ---
+Wrote 300 rows to verification/sample.csv
+Planted on purpose: 'approved_limit' leaks the target, 'customer_id' is an ID column, 'income_copy' duplicates 'income'.
+
+--- 2. audit_csv.py on sample (target: default) ---
+Audited verification/sample.csv: 300 rows, 8 columns, target 'default'
+Findings: 1 HIGH, 2 CHECK, 0 INFO
+  1. [HIGH] 'approved_limit' is almost perfectly correlated with the target (r = 0.999)
+  2. [CHECK] 'income_copy' is an exact duplicate of 'income'
+  3. [CHECK] 'customer_id' looks like an ID column (every value is unique)
+VERDICT: HIGH-risk leakage flags found — investigate before training anything.
+Full report written to verification/report.md
+
+--- 2b. stdlib fallback (pandas blocked) ---
+Audited verification/sample.csv: 300 rows, 8 columns, target 'default'
+Findings: 1 HIGH, 2 CHECK, 0 INFO
+  1. [HIGH] 'approved_limit' is almost perfectly correlated with the target (r = 0.999)
+  2. [CHECK] 'income_copy' is an exact duplicate of 'income'
+  3. [CHECK] 'customer_id' looks like an ID column (every value is unique)
+VERDICT: HIGH-risk leakage flags found — investigate before training anything.
+Full report written to verification/report-stdlib.md
+
+--- 3. scaffold.py into scratch folder ---
+Scaffolded project in verification/scratch-project/
+  README.md  LICENSE  .gitignore
+  data/  src/  notebooks/leakage_sanity_check.ipynb
+  Dataset placeholder: data/sample.csv   Target placeholder: default
+
+--- 4. scaffold tree + notebook JSON validity + notebook runs the checks ---
+verification/scratch-project/.gitignore
+verification/scratch-project/LICENSE
+verification/scratch-project/README.md
+verification/scratch-project/data/.gitkeep
+verification/scratch-project/notebooks/.gitkeep
+verification/scratch-project/notebooks/leakage_sanity_check.ipynb
+verification/scratch-project/src/.gitkeep
+notebook OK: nbformat 4 | cells: 6
+(300, 8)
+Target balance:
+default
+0    0.627
+1    0.373
+Name: proportion, dtype: float64
+FINDINGS:
+ - HIGH: 'approved_limit' correlation with target is 0.999 — likely leakage
+ - CHECK: 'income_copy' exactly duplicates 'income'
+ - CHECK: 'customer_id' looks like an ID column (all values unique) — remove from features
+
+Verdict: a flag is not proof of leakage. Leakage means the column would
+not exist at prediction time, or was recorded after the outcome.
+Decide column by column, and write the decision down — never drop silently.
+
+--- 5. expectation checks ---
+PASS leaky column is #1 finding and HIGH
+PASS ID column flagged
+PASS duplicate column flagged
+PASS continuous numeric column not misflagged as ID
+PASS stdlib fallback gives same #1 HIGH finding
+
+--- 6. generated report.md (full) ---
+# Leakage Audit — sample.csv
+
+Target column: `default`
+
+## Dataset at a glance
+
+- Rows: 300
+- Columns: 8 (7 features + target)
+
+Target balance:
+
+- `0`: 188 rows (62.7%)
+- `1`: 112 rows (37.3%)
+
+Missing values by column:
+
+- `customer_id`: 0.0% missing
+- `age`: 0.0% missing
+- `income`: 0.0% missing
+- `income_copy`: 0.0% missing
+- `years_employed`: 0.0% missing
+- `credit_score`: 0.0% missing
+- `approved_limit`: 0.0% missing
+- `default`: 0.0% missing
+
+## Findings (ranked, most serious first)
+
+### 1. [HIGH] 'approved_limit' is almost perfectly correlated with the target (r = 0.999)
+
+|correlation| = 0.999, above the 0.9 high-risk line.
+
+**Why it matters:** A feature that tracks the target this closely usually knows the answer in advance — for example a column that is only filled in after the outcome is decided. A model trained on it looks brilliant offline and fails on new data where that column does not exist yet.
+
+**What to do:** Investigate where this column comes from and when it is recorded. If it is only known after the outcome, remove it before training — and say so in your report. Do not drop it silently.
+
+### 2. [CHECK] 'income_copy' is an exact duplicate of 'income'
+
+Every value in the two columns is identical.
+
+**Why it matters:** Duplicate columns add no information, double-count one signal, and often mean a copy-paste error in how the dataset was built.
+
+**What to do:** Keep one of 'income' / 'income_copy' and remove the other before training — and note the removal in your report.
+
+### 3. [CHECK] 'customer_id' looks like an ID column (every value is unique)
+
+300 values, all different.
+
+**Why it matters:** An ID identifies a row; it is not a pattern a model can learn from. Left in, it can let the model memorise rows instead of learning, and it often encodes row order or signup order.
+
+**What to do:** Remove ID-like columns from the features before training. Keep them only as a row reference outside the model.
+
+## Honesty note
+
+A high correlation is a flag, not proof of leakage. Some features are legitimately strong predictors. Leakage means the feature would not be available at prediction time, or was recorded after — or from — the outcome. Only someone who knows how the data was collected can make that final call. This report tells you where to look and what to ask; it does not decide for you.
+
+No column was dropped or changed by this audit. Any removal is your decision, and it should be written down in your project report.

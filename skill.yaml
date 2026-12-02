@@ -1,0 +1,5 @@
+name: leakage_scout
+title: Leakage Scout
+description: Scaffold a beginner ML project repo, audit a CSV dataset for data leakage against a named target column, and explain the findings in a plain-language mentor-ready report.
+category: Data and ML
+include_in_prompt: false
